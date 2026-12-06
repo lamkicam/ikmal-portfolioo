@@ -23,10 +23,18 @@
   const fill = document.getElementById('preFill');
   const num = document.getElementById('preNum');
   const txt = document.getElementById('preTxt');
-  if (!fill) document.body.classList.add('ready');
+  // A returning visitor in the same tab session skips the count entirely,
+  // and the first visit is capped at well under a second.
+  let seen = false;
+  try { seen = sessionStorage.getItem('lam-pre') === '1'; sessionStorage.setItem('lam-pre', '1'); } catch (e) {}
+  if (fill && seen) {
+    document.getElementById('pre').classList.add('done');
+    document.body.classList.add('ready');
+  }
+  if (!fill || seen) document.body.classList.add('ready');
   let p = 0;
-  const tick = fill && setInterval(() => {
-    p = Math.min(100, p + Math.random() * 16 + 6);
+  const tick = fill && !seen && setInterval(() => {
+    p = Math.min(100, p + Math.random() * 20 + 18);
     const v = String(Math.round(p)).padStart(2, '0');
     fill.style.width = p + '%';
     num.textContent = v;
@@ -36,9 +44,9 @@
       setTimeout(() => {
         document.getElementById('pre').classList.add('done');
         document.body.classList.add('ready');
-      }, 260);
+      }, 160);
     }
-  }, rm ? 30 : 140);
+  }, rm ? 30 : 90);
 
   /* ── spotlight on the glass ──
      The pointer only writes two CSS variables. There is no element chasing
@@ -208,6 +216,20 @@
     if (href === here) a.classList.add('on');
   });
 
+  /* ── one-page nav: mark the section currently in view ── */
+  const navLinks = [...document.querySelectorAll('.nav-mid a[href^="#"]')];
+  if (navLinks.length) {
+    const map = new Map(navLinks.map(a => [a.getAttribute('href').slice(1), a]));
+    const secIO = new IntersectionObserver(entries => {
+      entries.forEach(e => {
+        if (!e.isIntersecting) return;
+        navLinks.forEach(a => a.classList.remove('on'));
+        map.get(e.target.id)?.classList.add('on');
+      });
+    }, { rootMargin: '-40% 0px -55% 0px' });
+    map.forEach((a, id) => { const el = document.getElementById(id); if (el) secIO.observe(el); });
+  }
+
   /* ── drawers ──
      Everything starts open in the CSS and is folded shut here, so if this
      script never runs the visitor still sees every piece of work. */
@@ -217,8 +239,10 @@
     const head = d.querySelector('.drawer-head');
     const body = d.querySelector('.drawer-body');
 
-    d.classList.add('shut');
-    head.setAttribute('aria-expanded', 'false');
+    // data-open drawers (the client work) start unfolded
+    const startOpen = d.hasAttribute('data-open');
+    d.classList.add(startOpen ? 'open' : 'shut');
+    head.setAttribute('aria-expanded', String(startOpen));
 
     head.addEventListener('click', () => {
       const opening = d.classList.contains('shut');
@@ -275,15 +299,34 @@
       }
     };
 
+    // Full-length client pieces play with sound and hand over to the
+    // browser's own controls, so a buyer can scrub through a 3-minute ad.
+    if (v.hasAttribute('data-sound')) {
+      btn.addEventListener('click', () => {
+        v.muted = false;
+        v.controls = true;
+        shot.classList.add('live');
+      });
+      v.addEventListener('ended', () => {
+        v.controls = false;
+        shot.classList.remove('live');
+        v.currentTime = 0;
+      });
+    }
+
     btn.addEventListener('click', toggle);
 
     // On touch the overlay is hidden while the clip runs (see the
     // hover gate in style.css), so the clip itself has to be what you
     // tap to pause it. Harmless on desktop: the overlay sits on top
     // there and swallows the click before it reaches the video.
-    v.addEventListener('click', toggle);
+    v.addEventListener('click', () => { if (!v.controls) toggle(); });
 
-    v.addEventListener('play',  () => shot.classList.add('playing'));
+    v.addEventListener('play',  () => {
+      shot.classList.add('playing');
+      // started from native controls too: only one clip at a time
+      tiles.forEach(o => { if (o !== v) o.pause(); });
+    });
     v.addEventListener('pause', () => shot.classList.remove('playing'));
   });
 
